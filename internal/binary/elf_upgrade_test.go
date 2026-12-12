@@ -1,13 +1,13 @@
 package binary
 
 import (
+	"bininspect/internal/testutil"
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -488,19 +488,20 @@ func TestRELRExpansion(t *testing.T) {
 }
 
 func TestELFMetadataRealExecutables(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("requires Linux")
-	}
-
-	for _, path := range []string{
-		"/bin/ls",
-		"/bin/bash",
-		"/usr/bin/true",
+	for _, name := range []string{
+		"ls",
+		"bash",
+		"true",
 	} {
-		t.Run(filepath.Base(path), func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
+			path := testutil.HostELF(
+				t,
+				name,
+			)
+
 			file, err := os.Open(path)
 			if err != nil {
-				t.Skip(err)
+				t.Fatal(err)
 			}
 			defer file.Close()
 
@@ -510,7 +511,8 @@ func TestELFMetadataRealExecutables(t *testing.T) {
 			}
 
 			metadata, err := ParseELFMetadata(
-				file, uint64(info.Size()),
+				file,
+				uint64(info.Size()),
 			)
 			if err != nil {
 				t.Fatal(err)

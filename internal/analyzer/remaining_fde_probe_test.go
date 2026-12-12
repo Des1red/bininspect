@@ -8,10 +8,11 @@ import (
 	"bininspect/internal/analyzer/functions"
 	"bininspect/internal/binary"
 	"bininspect/internal/collect"
+	"bininspect/internal/testutil"
 )
 
 func TestProbeRemainingFDECoverage(t *testing.T) {
-	const target = "/bin/ls"
+	target := testutil.ProbeELF(t)
 
 	result, err := collect.Engine(target)
 	if err != nil {

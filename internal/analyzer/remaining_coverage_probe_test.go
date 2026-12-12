@@ -5,10 +5,13 @@ import (
 	"testing"
 
 	"bininspect/internal/collect"
+	"bininspect/internal/testutil"
 )
 
 func TestProbeRemainingCoverage(t *testing.T) {
-	result, err := collect.Engine("/bin/ls")
+	target := testutil.ProbeELF(t)
+
+	result, err := collect.Engine(target)
 	if err != nil {
 		t.Fatal(err)
 	}

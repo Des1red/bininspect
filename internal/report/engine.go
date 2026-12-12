@@ -32,7 +32,7 @@ func render(target string, r analyzer.Result) {
 	Recovery(r)
 	DataFlow(r)
 	Security(r)
-	Findings(r)
+	findingsForTarget(target, r)
 	Summary(r)
 
 	emitln()

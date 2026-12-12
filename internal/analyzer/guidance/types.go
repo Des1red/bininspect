@@ -94,4 +94,27 @@ type ManualGuidance struct {
 	// Legacy compatibility fields.
 	CandidateDistance    int64
 	HasCandidateDistance bool
+
+	Execution *ExecutionMethod
+}
+
+type ExecutionKind string
+
+const (
+	ExecutionUnavailable ExecutionKind = "unavailable"
+	ExecutionStdin       ExecutionKind = "stdin"
+	ExecutionDebugger    ExecutionKind = "debugger"
+	ExecutionELF         ExecutionKind = "elf-inspection"
+	ExecutionObject      ExecutionKind = "object-inspection"
+)
+
+// ExecutionMethod describes a candidate manual
+// validation method and its prerequisites.
+type ExecutionMethod struct {
+	Kind          ExecutionKind
+	Name          string
+	InputChannel  string
+	Status        string
+	Reason        string
+	Prerequisites []string
 }

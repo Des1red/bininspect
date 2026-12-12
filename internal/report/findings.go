@@ -14,6 +14,13 @@ const (
 )
 
 func Findings(r analyzer.Result) {
+	findingsForTarget("", r)
+}
+
+func findingsForTarget(
+	target string,
+	r analyzer.Result,
+) {
 	counts := map[string]int{}
 
 	for _, finding := range r.Findings {
@@ -137,6 +144,14 @@ func Findings(r analyzer.Result) {
 			manualGuidanceRows(
 				finding,
 				displayedEvidence,
+			)...,
+		)
+
+		rows = append(
+			rows,
+			executionRows(
+				finding.ManualGuidance,
+				target,
 			)...,
 		)
 

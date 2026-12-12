@@ -1,6 +1,7 @@
 package binary
 
 import (
+	"bininspect/internal/testutil"
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
@@ -42,21 +43,41 @@ func sectionlessELF(
 }
 
 func TestELFVersionCorpus(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("requires Linux")
-	}
-
-	for _, path := range []string{
-		"/bin/ls",
-		"/bin/bash",
-		"/usr/bin/true",
+	for _, name := range []string{
+		"ls",
+		"bash",
+		"true",
 	} {
-		t.Run(filepath.Base(path), func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
+			path := testutil.HostELF(
+				t,
+				name,
+			)
+
 			raw, err := os.ReadFile(path)
 			if err != nil {
-				t.Skip(err)
+				t.Fatal(err)
 			}
 
+			file, err := elf.NewFile(
+				bytes.NewReader(raw),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+
+			if file.SectionByType(
+				elf.SHT_GNU_VERSYM,
+			) == nil {
+				t.Skip("host ELF has no GNU symbol versions")
+			}
+
+			if file.SectionByType(
+				elf.SHT_GNU_VERNEED,
+			) == nil {
+				t.Skip("host ELF has no GNU version requirements")
+			}
 			versions, err := ParseELFVersions(
 				bytes.NewReader(raw),
 				uint64(len(raw)),
@@ -70,11 +91,6 @@ func TestELFVersionCorpus(t *testing.T) {
 				len(versions.Symbols) == 0 ||
 				!versions.SymbolCountComplete {
 				t.Fatalf("missing version records: %+v", versions)
-			}
-
-			file, err := elf.NewFile(bytes.NewReader(raw))
-			if err != nil {
-				t.Fatal(err)
 			}
 
 			// Independent comparison with Go's ELF reader.
@@ -265,9 +281,11 @@ func TestELFVersionedLibraryCorpus(t *testing.T) {
 }
 
 func TestELFCrossValidationRejectsWrongVersionPointer(t *testing.T) {
-	raw, err := os.ReadFile("/bin/ls")
+	target := testutil.HostELF(t, "ls")
+
+	raw, err := os.ReadFile(target)
 	if err != nil {
-		t.Skip(err)
+		t.Fatal(err)
 	}
 
 	file, err := elf.NewFile(bytes.NewReader(raw))

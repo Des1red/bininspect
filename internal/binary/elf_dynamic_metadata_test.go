@@ -1,6 +1,7 @@
 package binary
 
 import (
+	"bininspect/internal/testutil"
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
@@ -220,15 +221,59 @@ func TestDynamicMetadataMalformed(t *testing.T) {
 }
 
 func TestDynamicMetadataRealFiles(t *testing.T) {
-	for _, path := range []string{
-		"/bin/ls",
-		"/bin/bash",
-		"/usr/bin/true",
+	for _, name := range []string{
+		"ls",
+		"bash",
+		"true",
 	} {
-		t.Run(path, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
+			path := testutil.HostELF(t, name)
+
 			raw, err := os.ReadFile(path)
 			if err != nil {
-				t.Skip(err)
+				t.Fatal(err)
+			}
+
+			file, err := elf.NewFile(
+				bytes.NewReader(raw),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+
+			if file.SectionByType(
+				elf.SHT_DYNAMIC,
+			) == nil {
+				t.Skip("host ELF has no dynamic section")
+			}
+
+			if file.SectionByType(
+				elf.SHT_DYNSYM,
+			) == nil {
+				t.Skip("host ELF has no dynamic symbol table")
+			}
+
+			hasRelocations := false
+
+			for _, tag := range []elf.DynTag{
+				elf.DT_REL,
+				elf.DT_RELA,
+				elf.DT_JMPREL,
+			} {
+				values, err := file.DynValue(tag)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if len(values) > 0 {
+					hasRelocations = true
+					break
+				}
+			}
+
+			if !hasRelocations {
+				t.Skip("host ELF has no applicable dynamic relocations")
 			}
 
 			original, err := ParseELFDynamicMetadata(
@@ -242,11 +287,6 @@ func TestDynamicMetadataRealFiles(t *testing.T) {
 			if len(original.Symbols) == 0 ||
 				len(original.Relocations) == 0 {
 				t.Fatal("expected dynamic symbols and relocations")
-			}
-
-			file, err := elf.NewFile(bytes.NewReader(raw))
-			if err != nil {
-				t.Fatal(err)
 			}
 
 			sectionless := append([]byte(nil), raw...)

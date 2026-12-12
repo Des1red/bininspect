@@ -1,12 +1,12 @@
 package binary
 
 import (
+	"bininspect/internal/testutil"
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
 	"os"
 	"reflect"
-	"runtime"
 	"testing"
 )
 
@@ -265,13 +265,26 @@ func TestDynamicMalformed(t *testing.T) {
 }
 
 func TestDynamicRealAndSectionless(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("requires Linux ELF executable")
+	target := testutil.HostELF(t, "ls")
+
+	raw, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	raw, err := os.ReadFile("/bin/ls")
+	file, err := elf.NewFile(bytes.NewReader(raw))
 	if err != nil {
-		t.Skip(err)
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	libraries, err := file.ImportedLibraries()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(libraries) == 0 {
+		t.Skip("host executable has no dynamic dependencies")
 	}
 
 	original, err := ParseELFDynamic(
@@ -282,13 +295,19 @@ func TestDynamicRealAndSectionless(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !original.Present || len(original.Needed) == 0 {
-		t.Fatal("expected dynamic dependencies")
+	if !original.Present {
+		t.Fatal("expected dynamic metadata")
 	}
 
-	file, err := elf.NewFile(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
+	if !reflect.DeepEqual(
+		original.Needed,
+		libraries,
+	) {
+		t.Fatalf(
+			"dependencies differ: got %v, want %v",
+			original.Needed,
+			libraries,
+		)
 	}
 
 	// Remove only ELF section-header references.

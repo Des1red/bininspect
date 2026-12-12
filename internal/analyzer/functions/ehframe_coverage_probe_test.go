@@ -7,10 +7,13 @@ import (
 	"bininspect/internal/analyzer/cfg"
 	"bininspect/internal/binary"
 	"bininspect/internal/decoder"
+	"bininspect/internal/testutil"
 )
 
 func TestProbeUnownedFrameCoverage(t *testing.T) {
-	file, err := os.Open("/bin/ls")
+	target := testutil.ProbeELF(t)
+
+	file, err := os.Open(target)
 	if err != nil {
 		t.Skip(err)
 	}
@@ -194,12 +197,25 @@ func TestProbeUnownedFrameCoverage(t *testing.T) {
 }
 
 func TestProbeLargeFrameIndirectEdges(t *testing.T) {
-	const start uint64 = 0x1540
-	const end uint64 = 0x3903
+	target := testutil.ProbeELF(t)
 
-	file, err := os.Open("/bin/ls")
+	start := testutil.ProbeAddress(
+		t,
+		"BININSPECT_PROBE_FRAME_START",
+	)
+
+	end := testutil.ProbeAddress(
+		t,
+		"BININSPECT_PROBE_FRAME_END",
+	)
+
+	if end <= start {
+		t.Fatal("invalid probe frame range")
+	}
+
+	file, err := os.Open(target)
 	if err != nil {
-		t.Skip(err)
+		t.Fatal(err)
 	}
 	defer file.Close()
 
@@ -362,11 +378,16 @@ func TestProbeLargeFrameIndirectEdges(t *testing.T) {
 }
 
 func TestProbeJumpRAXProducer(t *testing.T) {
-	const jumpAddress uint64 = 0x16da
+	target := testutil.ProbeELF(t)
 
-	file, err := os.Open("/bin/ls")
+	jumpAddress := testutil.ProbeAddress(
+		t,
+		"BININSPECT_PROBE_JUMP",
+	)
+
+	file, err := os.Open(target)
 	if err != nil {
-		t.Skip(err)
+		t.Fatal(err)
 	}
 	defer file.Close()
 
@@ -416,7 +437,10 @@ func TestProbeJumpRAXProducer(t *testing.T) {
 	}
 
 	if graph == nil {
-		t.Fatal("indirect JMP at 0x16da not found")
+		t.Fatalf(
+			"indirect JMP at %#x not found",
+			jumpAddress,
+		)
 	}
 
 	t.Logf(
@@ -434,9 +458,13 @@ func TestProbeJumpRAXProducer(t *testing.T) {
 		}
 
 		var preceding []decoder.Instruction
+		windowStart := uint64(0)
 
+		if jumpAddress > 256 {
+			windowStart = jumpAddress - 256
+		}
 		for _, inst := range section.Instructions {
-			if inst.Address >= 0x1540 &&
+			if inst.Address >= windowStart &&
 				inst.Address <= jumpAddress {
 				preceding = append(preceding, inst)
 			}

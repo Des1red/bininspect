@@ -5,10 +5,11 @@ import (
 	"testing"
 
 	"bininspect/internal/collect"
+	"bininspect/internal/testutil"
 )
 
 func TestProbeOrphanRuntimeFunction(t *testing.T) {
-	const target = "/bin/ls"
+	target := testutil.ProbeELF(t)
 
 	file, err := elf.Open(target)
 	if err != nil {
@@ -98,8 +99,21 @@ func TestProbeOrphanRuntimeFunction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Inspect a selected runtime function address range.
 
-	// Inspect the code around the two remaining calls.
+	start := testutil.ProbeAddress(
+		t,
+		"BININSPECT_PROBE_RUNTIME_START",
+	)
+
+	end := testutil.ProbeAddress(
+		t,
+		"BININSPECT_PROBE_RUNTIME_END",
+	)
+
+	if end <= start {
+		t.Fatal("invalid runtime probe range")
+	}
 	for gi, graph := range result.Graphs {
 		if graph.Name != ".text" {
 			continue
@@ -107,8 +121,8 @@ func TestProbeOrphanRuntimeFunction(t *testing.T) {
 
 		for _, fn := range result.Functions {
 			if fn.Graph == gi &&
-				fn.Entry >= 0x3900 &&
-				fn.Entry < 0x3a00 {
+				fn.Entry >= start &&
+				fn.Entry < end {
 
 				t.Logf(
 					"RECOVERED: entry=%#x name=%s source=%s",
@@ -120,8 +134,8 @@ func TestProbeOrphanRuntimeFunction(t *testing.T) {
 		}
 
 		for _, block := range graph.Blocks {
-			if block.End <= 0x3980 ||
-				block.Start >= 0x3a00 {
+			if block.End <= start ||
+				block.Start >= end {
 				continue
 			}
 

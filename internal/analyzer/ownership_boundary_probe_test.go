@@ -8,10 +8,11 @@ import (
 	"bininspect/internal/analyzer/functions"
 	"bininspect/internal/binary"
 	"bininspect/internal/collect"
+	"bininspect/internal/testutil"
 )
 
 func TestProbeOwnershipBoundaries(t *testing.T) {
-	const target = "/bin/ls"
+	target := testutil.ProbeELF(t)
 
 	result, err := collect.Engine(target)
 	if err != nil {
@@ -181,12 +182,4 @@ func TestProbeOwnershipBoundaries(t *testing.T) {
 		total,
 		len(destinations),
 	)
-
-	if total != 42 {
-		t.Logf(
-			"NOTE: previous probe reported 42; "+
-				"current analysis reports %d",
-			total,
-		)
-	}
 }

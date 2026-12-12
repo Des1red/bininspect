@@ -75,6 +75,11 @@ func Generate(
 		)
 	}
 
+	guide.Execution = selectExecution(
+		ctx,
+		subject,
+	)
+
 	return guide
 }
 

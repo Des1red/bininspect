@@ -3,6 +3,7 @@ package resolve_test
 import (
 	"debug/elf"
 	"os"
+	"sort"
 	"testing"
 
 	"bininspect/internal/analyzer/cfg"
@@ -10,10 +11,13 @@ import (
 	"bininspect/internal/analyzer/resolve"
 	"bininspect/internal/binary"
 	"bininspect/internal/decoder"
+	"bininspect/internal/testutil"
 )
 
 func TestProbeHostPLT(t *testing.T) {
-	f, err := os.Open("/bin/ls")
+	target := testutil.ProbeELF(t)
+
+	f, err := os.Open(target)
 	if err != nil {
 		t.Skip(err)
 	}
@@ -28,7 +32,9 @@ func TestProbeHostPLT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
+	if parsed.Info.Architecture != binary.ArchX8664 {
+		t.Skip("probe requires x86-64 ELF")
+	}
 	decoded, err := decoder.Engine(parsed)
 	if err != nil {
 		t.Fatal(err)
@@ -62,12 +68,28 @@ func TestProbeHostPLT(t *testing.T) {
 		len(targets),
 	)
 
-	for _, address := range []uint64{
-		0xe60,
-		0xb30,
-		0xbb0,
-		0xc70,
-	} {
+	addresses := make(
+		[]uint64,
+		0,
+		len(targets),
+	)
+
+	for address := range targets {
+		addresses = append(
+			addresses,
+			address,
+		)
+	}
+
+	sort.Slice(addresses, func(i, j int) bool {
+		return addresses[i] < addresses[j]
+	})
+
+	for i, address := range addresses {
+		if i >= 10 {
+			break
+		}
+
 		t.Logf(
 			"PLT target %#x: %q",
 			address,
