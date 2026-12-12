@@ -8,6 +8,7 @@ import (
 	"bininspect/internal/analyzer/dataflow"
 	"bininspect/internal/analyzer/findings"
 	"bininspect/internal/analyzer/functions"
+	"bininspect/internal/analyzer/guidance"
 	"bininspect/internal/analyzer/resolve"
 	"bininspect/internal/analyzer/security"
 	"bininspect/internal/binary"
@@ -147,10 +148,18 @@ func AnalyzeELF(
 		result.Security,
 	)
 
+	guidanceContext := guidance.NewContext(
+		result.Info,
+		result.ELFType,
+		result.Graphs,
+		result.Functions,
+		result.DataFlow,
+		result.Security,
+	)
+
 	result.Findings = findings.AddManualGuidance(
 		result.Findings,
-		result.DataFlow,
-		result.Graphs,
+		guidanceContext,
 	)
 
 	result.Warnings = append(

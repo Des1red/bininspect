@@ -8,6 +8,7 @@ import (
 
 	"bininspect/internal/analyzer/cfg"
 	"bininspect/internal/analyzer/dataflow"
+	"bininspect/internal/analyzer/guidance"
 	"bininspect/internal/analyzer/resolve"
 	"bininspect/internal/analyzer/security"
 	"bininspect/internal/binary"
@@ -17,6 +18,8 @@ import (
 // requiring review. It is not proof of exploitability.
 type Finding struct {
 	ID             string
+	Kind           guidance.Kind
+	API            string
 	Title          string
 	Category       string
 	Severity       string
@@ -29,7 +32,6 @@ type Finding struct {
 	HasAddress     bool
 	ManualGuidance *ManualGuidance
 }
-
 type apiRisk struct {
 	Severity       string
 	Description    string
@@ -139,10 +141,19 @@ func Evaluate(
 		address uint64
 	}
 
-	traces := make(map[location]dataflow.CallTrace)
+	traces := make(
+		map[location]dataflow.CallTrace,
+	)
+
+	traceCounts := make(map[location]int)
 
 	for _, trace := range flow.Calls {
-		key := location{trace.Section, trace.Address}
+		key := location{
+			trace.Section,
+			trace.Address,
+		}
+
+		traceCounts[key]++
 
 		if _, exists := traces[key]; !exists {
 			traces[key] = trace
@@ -173,6 +184,33 @@ func Evaluate(
 			),
 		}
 
+		key := location{
+			section,
+			address,
+		}
+
+		switch {
+		case traceCounts[key] > 1 ||
+			trace.Function == "ambiguous owner":
+
+			evidence = append(
+				evidence,
+				"Ambiguous call attribution; modeled argument evidence omitted.",
+			)
+
+			trace = dataflow.CallTrace{}
+
+		case trace.Target != "" &&
+			apiName(trace.Target) != name:
+
+			evidence = append(
+				evidence,
+				"Call target disagreement; modeled argument evidence omitted.",
+			)
+
+			trace = dataflow.CallTrace{}
+		}
+
 		if trace.Function != "" {
 			evidence = append(
 				evidence,
@@ -199,6 +237,8 @@ func Evaluate(
 			ID: fmt.Sprintf(
 				"API-%s-%d-%x", name, section, address,
 			),
+			Kind:       guidance.KindAPICall,
+			API:        name,
 			Title:      name + "() call requires review",
 			Category:   "Potentially unsafe API",
 			Severity:   risk.Severity,
@@ -286,6 +326,8 @@ func Evaluate(
 
 		result = append(result, Finding{
 			ID:         "IMPORT-" + name,
+			Kind:       guidance.KindAPIImport,
+			API:        name,
 			Title:      name + "() import requires review",
 			Category:   "Unconfirmed risky import",
 			Severity:   "info",
@@ -325,6 +367,7 @@ func Evaluate(
 
 			result = append(result, Finding{
 				ID:             id,
+				Kind:           guidance.KindHardening,
 				Title:          title,
 				Category:       "ELF hardening",
 				Severity:       severity,

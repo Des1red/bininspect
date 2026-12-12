@@ -299,3 +299,80 @@ func TestRiskyCallThroughPLT(t *testing.T) {
 		)
 	}
 }
+
+func TestAmbiguousArgumentEvidenceOmitted(
+	t *testing.T,
+) {
+	parsed := parsedExecutable()
+
+	graphs := []cfg.Graph{
+		{
+			Section: 4,
+			Calls: []cfg.CallSite{
+				{
+					Address: 0x1000,
+					Symbol:  "strcpy",
+				},
+			},
+		},
+	}
+
+	flow := dataflow.Result{
+		Supported: true,
+
+		Calls: []dataflow.CallTrace{
+			{
+				Section:  4,
+				Address:  0x1000,
+				Function: "ambiguous owner",
+				Target:   "strcpy",
+
+				Arguments: []dataflow.Argument{
+					{
+						Position: 1,
+						Location: "rdi",
+						Value: dataflow.Value{
+							Kind:   "constant",
+							Number: 123,
+						},
+					},
+				},
+			},
+		},
+	}
+
+	got := Evaluate(
+		parsed,
+		graphs,
+		flow,
+		security.Result{},
+	)
+
+	finding, ok := byID(
+		got,
+		"API-strcpy-4-1000",
+	)
+
+	if !ok {
+		t.Fatal("original finding was lost")
+	}
+
+	evidence := strings.Join(
+		finding.Evidence,
+		"\n",
+	)
+
+	if strings.Contains(
+		evidence,
+		"Modeled argument",
+	) {
+		t.Fatal("ambiguous argument was reported")
+	}
+
+	if !strings.Contains(
+		evidence,
+		"Ambiguous call attribution",
+	) {
+		t.Fatal("missing attribution warning")
+	}
+}
