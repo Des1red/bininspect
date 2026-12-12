@@ -1,13 +1,17 @@
 package report
 
 import (
+	"debug/elf"
 	"fmt"
 	"strings"
 
 	"bininspect/internal/analyzer"
 )
 
-const maxFindings = 10
+const (
+	maxFindings        = 10
+	maxFindingEvidence = 3
+)
 
 func Findings(r analyzer.Result) {
 	counts := map[string]int{}
@@ -19,8 +23,9 @@ func Findings(r analyzer.Result) {
 	box(
 		"08  SECURITY FINDINGS",
 		fmt.Sprintf(
-			"Total: %d | High: %d | Medium: %d | Low: %d | Informational: %d",
+			"Total: %d | Critical: %d | High: %d | Medium: %d | Low: %d | Informational: %d",
 			len(r.Findings),
+			counts["critical"],
 			counts["high"],
 			counts["medium"],
 			counts["low"],
@@ -34,6 +39,7 @@ func Findings(r analyzer.Result) {
 			"NO OBSERVED FINDINGS",
 			"No issue matched the implemented rules. This does not prove the binary is secure.",
 		)
+
 		return
 	}
 
@@ -43,46 +49,96 @@ func Findings(r analyzer.Result) {
 				"... %d additional findings in saved report\n",
 				len(r.Findings)-i,
 			)
+
 			break
 		}
 
 		rows := []string{
 			"ID: " + finding.ID,
+
 			"Category: " + finding.Category,
+
 			"Severity: " + paint(
 				statusColor(finding.Severity),
-				strings.ToUpper(finding.Severity),
+				strings.ToUpper(
+					finding.Severity,
+				),
 			),
-			"Confidence (in evidence): " + finding.Confidence,
-			"Description: " + finding.Description,
+
+			"Confidence (in evidence): " +
+				finding.Confidence,
+
+			"Description: " +
+				finding.Description,
 		}
 
 		if finding.HasAddress {
-			rows = append(rows, fmt.Sprintf(
-				"Location: section %d, %#x",
-				finding.Section,
-				finding.Address,
-			))
-		}
+			addressType := "ELF address"
 
-		for j, evidence := range finding.Evidence {
-			if !fullReport && j >= 3 {
-				rows = append(rows, fmt.Sprintf(
-					"... %d more evidence entries in saved report",
-					len(finding.Evidence)-j,
-				))
-				break
+			if r.ELFType == elf.ET_REL {
+				addressType =
+					"section-relative offset"
 			}
 
-			rows = append(rows, "Evidence: "+evidence)
+			rows = append(
+				rows,
+				fmt.Sprintf(
+					"Location: section %d, %s %#x",
+					finding.Section,
+					addressType,
+					finding.Address,
+				),
+			)
 		}
 
-		rows = append(
-			rows,
-			"Recommendation: "+finding.Recommendation,
+		evidence := uniqueGuidanceText(
+			finding.Evidence,
+			nil,
 		)
 
-		renderManualGuidance(finding.ManualGuidance)
+		displayedEvidence := evidence
+
+		if !fullReport &&
+			len(evidence) > maxFindingEvidence {
+			displayedEvidence =
+				evidence[:maxFindingEvidence]
+		}
+
+		rows = appendGuidanceSection(
+			rows,
+			"DETECTION EVIDENCE",
+			displayedEvidence,
+		)
+
+		if omitted := len(evidence) -
+			len(displayedEvidence); omitted > 0 {
+			rows = append(
+				rows,
+				fmt.Sprintf(
+					"... %d more evidence entries in saved report",
+					omitted,
+				),
+			)
+		}
+
+		if finding.Recommendation != "" {
+			rows = append(
+				rows,
+				"",
+				"RECOMMENDATION",
+				finding.Recommendation,
+			)
+		}
+
+		// All guidance belongs inside its associated
+		// finding rather than being rendered separately.
+		rows = append(
+			rows,
+			manualGuidanceRows(
+				finding,
+				displayedEvidence,
+			)...,
+		)
 
 		box(
 			fmt.Sprintf(
