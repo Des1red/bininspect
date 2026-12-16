@@ -93,6 +93,25 @@ func DataFlow(r analyzer.Result) {
 			s.MaxDepthBytes,
 			status,
 		))
+		accesses := s.Accesses
+
+		if accesses.AddressExpressions != 0 ||
+			accesses.ReadInstructions != 0 ||
+			accesses.WriteInstructions != 0 ||
+			accesses.CompareInstructions != 0 {
+
+			rows = append(
+				rows,
+
+				fmt.Sprintf(
+					"    Stack observations: addresses=%d reads=%d writes=%d comparisons=%d",
+					accesses.AddressExpressions,
+					accesses.ReadInstructions,
+					accesses.WriteInstructions,
+					accesses.CompareInstructions,
+				),
+			)
+		}
 	}
 
 	if len(r.DataFlow.Calls) > 0 {

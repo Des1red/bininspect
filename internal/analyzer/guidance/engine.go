@@ -226,6 +226,12 @@ func addTraceStatus(
 			guide,
 		)
 
+		collectStackContext(
+			ctx,
+			subject,
+			trace,
+			guide,
+		)
 	case TraceAmbiguous:
 		if evidence.Count > 1 {
 			guide.Steps = append(

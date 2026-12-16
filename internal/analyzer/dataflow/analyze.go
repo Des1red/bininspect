@@ -257,8 +257,14 @@ func Analyze(
 
 			st := entry.clone()
 			observeStack(st)
-
 			for _, inst := range graph.Blocks[id].Instructions {
+				observeStackAccess(
+					st,
+					inst,
+					arch,
+					&stackUse.Accesses,
+				)
+
 				if inst.Flow == decoder.FlowCall {
 					out.Calls = append(
 						out.Calls,

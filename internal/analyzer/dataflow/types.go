@@ -54,7 +54,9 @@ type StackUse struct {
 	Section       int
 	Entry         uint64
 	MaxDepthBytes int64
-	Partial       bool // Some reachable SP values were unknown.
+	Partial       bool
+
+	Accesses StackAccessSummary
 }
 
 type Result struct {
@@ -72,4 +74,16 @@ type CallReference struct {
 	Address  uint64
 	Target   string
 	Indirect bool
+}
+
+// StackAccessSummary describes explicit stack-relative
+// memory operations observed in modeled instructions.
+//
+// These are static observations, not recovered object
+// boundaries or runtime execution counts.
+type StackAccessSummary struct {
+	AddressExpressions  int
+	ReadInstructions    int
+	WriteInstructions   int
+	CompareInstructions int
 }
