@@ -193,33 +193,7 @@ func DataFlow(r analyzer.Result) {
 			))
 		}
 	}
-	if len(r.DataFlow.StackRegisterComparisons) > 0 {
-		rows = append(
-			rows,
-			"",
-			"Register-mediated stack comparisons:",
-		)
 
-		for i, comparison := range r.DataFlow.StackRegisterComparisons {
-
-			if !fullReport && i >= 12 {
-				rows = append(rows, fmt.Sprintf(
-					"... %d additional comparisons in saved report",
-					len(r.DataFlow.StackRegisterComparisons)-i,
-				))
-				break
-			}
-
-			rows = append(rows, fmt.Sprintf(
-				"%q (section %d): load %#x, compare %#x, register %s",
-				comparison.Function,
-				comparison.Section,
-				comparison.LoadAddress,
-				comparison.CompareAddress,
-				comparison.Register,
-			))
-		}
-	}
 	rows = append(rows, stackEvidenceRows(r)...)
 	box("06  DATA-FLOW ANALYSIS", rows...)
 }

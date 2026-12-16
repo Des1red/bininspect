@@ -13,11 +13,13 @@ func Engine(target string, r analyzer.Result) error {
 	fullReport = false
 
 	render(target, r)
-	CollectionCoverage(r)
 
 	filename, err := saveReport(target, r)
 	if err != nil {
-		return fmt.Errorf("saving Markdown report: %w", err)
+		return fmt.Errorf(
+			"saving Markdown report: %w",
+			err,
+		)
 	}
 
 	emitf("Report saved: %s\n", filename)
@@ -32,6 +34,7 @@ func render(target string, r analyzer.Result) {
 	Overview(r)
 	Recovery(r)
 	DataFlow(r)
+	CollectionCoverage(r)
 	Security(r)
 	findingsForTarget(target, r)
 	Summary(r)
