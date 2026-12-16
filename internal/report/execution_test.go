@@ -5,12 +5,45 @@ import (
 	"strings"
 	"testing"
 
+	"bininspect/internal/analyzer/findings"
 	"bininspect/internal/analyzer/guidance"
 )
 
-func TestExecutionCommandTarget(t *testing.T) {
-	method := &guidance.ExecutionMethod{
-		Kind: guidance.ExecutionStdin,
+func TestExecutionCommands(t *testing.T) {
+	tests := []struct {
+		kind guidance.ExecutionKind
+		want []string
+	}{
+		{
+			kind: guidance.ExecutionStdin,
+			want: []string{
+				"printf",
+				"python3",
+			},
+		},
+		{
+			kind: guidance.ExecutionDebugger,
+			want: []string{
+				"gdb",
+				"lldb",
+			},
+		},
+		{
+			kind: guidance.ExecutionELF,
+			want: []string{
+				"readelf",
+			},
+		},
+		{
+			kind: guidance.ExecutionObject,
+			want: []string{
+				"readelf",
+			},
+		},
+		{
+			kind: guidance.ExecutionUnavailable,
+			want: nil,
+		},
 	}
 
 	target := filepath.Join(
@@ -18,38 +51,127 @@ func TestExecutionCommandTarget(t *testing.T) {
 		"example binary",
 	)
 
-	command := executionCommand(method, target)
-
-	if !strings.Contains(command, "python3") {
-		t.Fatal("missing Python method")
+	quoted, ok := shellQuote(target)
+	if !ok {
+		t.Fatal("invalid test target")
 	}
 
-	if !strings.Contains(command, "'"+target+"'") {
-		t.Fatal("missing correctly quoted target")
-	}
+	for _, test := range tests {
+		t.Run(string(test.kind), func(t *testing.T) {
+			method := &guidance.ExecutionMethod{
+				Kind: test.kind,
+			}
 
-	if strings.Contains(command, "./bin") {
-		t.Fatal("hardcoded target detected")
+			commands := executionCommands(
+				method,
+				target,
+			)
+
+			if len(commands) != len(test.want) {
+				t.Fatalf(
+					"commands=%v, expected tools=%v",
+					commands,
+					test.want,
+				)
+			}
+
+			for i, command := range commands {
+				if !strings.HasPrefix(
+					command,
+					test.want[i]+" ",
+				) {
+					t.Fatalf(
+						"incorrect tool: %s",
+						command,
+					)
+				}
+
+				if !strings.Contains(
+					command,
+					quoted,
+				) {
+					t.Fatalf(
+						"target missing: %s",
+						command,
+					)
+				}
+			}
+		})
 	}
 }
 
-func TestExecutionUnavailableCommand(t *testing.T) {
-	method := &guidance.ExecutionMethod{
-		Kind: guidance.ExecutionUnavailable,
-	}
-
-	if executionCommand(method, "example") != "" {
-		t.Fatal("unexpected execution command")
-	}
-}
-
-func TestExecutionControlCharacters(t *testing.T) {
+func TestExecutionCommandsInvalidTarget(t *testing.T) {
 	method := &guidance.ExecutionMethod{
 		Kind: guidance.ExecutionDebugger,
 	}
 
-	if executionCommand(method, "bad\npath") != "" {
-		t.Fatal("unsafe target accepted")
+	for _, target := range []string{
+		"",
+		"bad\npath",
+		"bad\x00path",
+	} {
+		if len(executionCommands(
+			method,
+			target,
+		)) != 0 {
+			t.Fatalf(
+				"invalid target accepted: %q",
+				target,
+			)
+		}
+	}
+}
+
+func TestExecutionRecommendation(t *testing.T) {
+	guide := &findings.ManualGuidance{
+		Execution: &guidance.ExecutionMethod{
+			Kind: guidance.ExecutionStdin,
+
+			Name: "Standard input validation",
+			Tool: "printf / Python 3",
+
+			InputChannel: "stdin",
+			Status:       "Candidate validation method",
+
+			Reason: "Observed standard input reference.",
+		},
+	}
+
+	target := filepath.Join(
+		t.TempDir(),
+		"example",
+	)
+
+	output := strings.Join(
+		executionRows(guide, target),
+		"\n",
+	)
+
+	for _, expected := range []string{
+		"RECOMMENDED VALIDATION",
+		"Tool: printf / Python 3",
+		"Input channel: stdin",
+		"EXAMPLE VALIDATION COMMANDS",
+		"printf",
+		"python3",
+		"not verified reproductions",
+	} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("missing %q", expected)
+		}
+	}
+}
+
+func TestExecutionRecommendationNil(t *testing.T) {
+	if len(executionRows(nil, "example")) != 0 {
+		t.Fatal("unexpected recommendation")
+	}
+
+	if len(executionRows(
+		&findings.ManualGuidance{},
+		"example",
+	)) != 0 {
+		t.Fatal("unexpected execution method")
 	}
 }
 

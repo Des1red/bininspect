@@ -1,119 +1,132 @@
 package guidance
 
-import "debug/elf"
+import "bininspect/internal/analyzer/provenance"
 
+// selectExecution adapts a structured validation plan
+// to the existing reporting interface.
+//
+// Backend selection will be separated in Phase 4.
 func selectExecution(
 	ctx *Context,
 	subject Subject,
+	input *InputEvidence,
 ) *ExecutionMethod {
 	method := &ExecutionMethod{
 		Kind:   ExecutionUnavailable,
-		Name:   "Further investigation required",
+		Name:   "Further investigation",
+		Tool:   "Manual review",
 		Status: "Insufficient evidence",
+		Reason: "No specialized validation method established.",
 	}
 
-	if subject.Kind == KindAPIImport {
+	switch subject.Kind {
+	case KindHardening:
+		method.Kind = ExecutionELF
+		method.Name = "ELF security inspection"
+		method.Tool = "readelf"
+		method.Status = "Static validation"
 		method.Reason =
-			"No executable call site has been resolved."
+			"Inspect the reported ELF security property."
 
+		return method
+
+	case KindAPIImport:
+		method.Kind = ExecutionELF
+		method.Name = "Symbol and relocation inspection"
+		method.Tool = "readelf"
+		method.Status = "Static validation"
+		method.Reason =
+			"The imported API has no confirmed executable call site."
+
+		return method
+
+	case KindAPICall:
+		// Continue with call-specific recommendations.
+
+	default:
 		return method
 	}
 
-	if subject.Kind == KindHardening {
-		return &ExecutionMethod{
-			Kind:   ExecutionELF,
-			Name:   "ELF metadata inspection",
-			Status: "Static validation",
-			Reason: "The finding concerns an ELF security property.",
-		}
-	}
-
-	if subject.Kind != KindAPICall ||
-		!subject.HasLocation {
+	if ctx == nil || !subject.HasLocation {
 		method.Reason =
-			"No suitable call-site evidence is available."
-
-		return method
-	}
-
-	if ctx == nil {
-		method.Reason =
-			"Binary execution context is unavailable."
+			"Insufficient call-site or binary evidence."
 
 		return method
 	}
 
 	if ctx.IsRelocatable() {
-		return &ExecutionMethod{
-			Kind:   ExecutionObject,
-			Name:   "Relocatable object inspection",
-			Status: "Static validation",
-			Reason: "The target is not a linked executable.",
-		}
+		method.Kind = ExecutionObject
+		method.Name = "Object inspection"
+		method.Tool = "readelf"
+		method.Status = "Static validation"
+		method.Reason =
+			"The target is a relocatable object."
+
+		return method
 	}
 
 	if !executionCandidate(ctx) {
+		method.Kind = ExecutionELF
+		method.Name = "Binary inspection"
+		method.Tool = "readelf"
+		method.Status = "Static validation"
 		method.Reason =
 			"Standalone executable classification is not established."
 
 		return method
 	}
 
+	method.Kind = ExecutionDebugger
+	method.Name = "Runtime inspection"
+	method.Tool = "GDB / LLDB"
+	method.Status = "Manual verification required"
+	method.InputChannel = "unknown"
+	method.Reason =
+		"Inspect the reported operation and its input requirements."
+
+	method.Prerequisites = []string{
+		"Authorized isolated test environment.",
+		"Compatible inspection tools and architecture.",
+	}
+
+	if input != nil &&
+		input.Status == InputSourceReference &&
+		normalizedAPI(input.API) ==
+			normalizedAPI(subject.API) {
+
+		method.InputChannel = string(input.Channel)
+	}
+
 	switch normalizedAPI(subject.API) {
-	case "gets", "scanf":
-		return &ExecutionMethod{
-			Kind:         ExecutionStdin,
-			Name:         "Python binary stdin",
-			InputChannel: "standard input",
-			Status:       "Candidate validation method",
+	case "gets":
+		if method.InputChannel ==
+			string(provenance.ChannelStdin) {
 
-			Reason: "The resolved API consumes standard input.",
+			method.Kind = ExecutionStdin
+			method.Name = "Standard input validation"
+			method.Tool = "printf / Python 3"
+			method.Status = "Candidate validation method"
+			method.Reason =
+				"The observed API consumes line-oriented standard input. Python supports byte-exact input when required."
 
-			Prerequisites: []string{
-				"Authorized isolated test environment.",
-				"Compatible execution architecture.",
-				"Confirm that standard input reaches the reported call.",
-				"Determine the expected input format.",
-			},
+			method.Prerequisites = append(
+				method.Prerequisites,
+				"Confirm input reachability and destination capacity.",
+			)
 		}
 
-	default:
-		return &ExecutionMethod{
-			Kind:         ExecutionDebugger,
-			Name:         "Debugger inspection",
-			InputChannel: "unknown",
-			Status:       "Input origin requires investigation",
+	case "strcpy", "strcat":
+		method.Reason =
+			"Inspect source and destination memory constraints."
 
-			Reason: "The API reference does not establish an external input channel.",
+	case "sprintf", "vsprintf":
+		method.Reason =
+			"Inspect format arguments and destination capacity."
 
-			Prerequisites: []string{
-				"Authorized isolated test environment.",
-				"Compatible debugger and architecture.",
-				"Determine the source of the operation's input.",
-			},
-		}
-	}
-}
-
-// executionCandidate distinguishes executable ELF
-// candidates from relocatable objects and libraries.
-//
-// It does not guarantee that the host can execute
-// the target successfully.
-func executionCandidate(ctx *Context) bool {
-	if ctx == nil {
-		return false
+	case "scanf", "sscanf", "fscanf":
+		method.Reason =
+			"Inspect format requirements and destination objects."
 	}
 
-	switch ctx.ELFType {
-	case elf.ET_EXEC:
-		return true
-
-	case elf.ET_DYN:
-		return ctx.Security.PIE.Status == "enabled" ||
-			ctx.Security.PIE.Status == "likely"
-
-	default:
-		return false
-	}
+	return method
 }

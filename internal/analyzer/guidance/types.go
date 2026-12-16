@@ -99,6 +99,7 @@ type ManualGuidance struct {
 	CandidateDistance    int64
 	HasCandidateDistance bool
 
+	Plan      *ValidationPlan
 	Execution *ExecutionMethod
 }
 
@@ -117,6 +118,7 @@ const (
 type ExecutionMethod struct {
 	Kind          ExecutionKind
 	Name          string
+	Tool          string
 	InputChannel  string
 	Status        string
 	Reason        string
@@ -141,4 +143,52 @@ type InputEvidence struct {
 	API     string
 	Source  provenance.EvidenceKind
 	Reason  string
+}
+
+type ValidationObjective string
+
+const (
+	ObjectiveInvestigateInput ValidationObjective = "investigate-input"
+	ObjectiveVerifyOperation  ValidationObjective = "verify-operation"
+	ObjectiveVerifyHardening  ValidationObjective = "verify-hardening"
+	ObjectiveResolveReference ValidationObjective = "resolve-reference"
+	ObjectiveManualReview     ValidationObjective = "manual-review"
+)
+
+type ValidationAction string
+
+const (
+	ActionManualReview     ValidationAction = "manual-review"
+	ActionInspectELF       ValidationAction = "inspect-elf"
+	ActionInspectObject    ValidationAction = "inspect-object"
+	ActionInspectOperation ValidationAction = "inspect-operation"
+	ActionBaselineInput    ValidationAction = "baseline-input"
+)
+
+type ValidationStatus string
+
+const (
+	ValidationStatic      ValidationStatus = "static-validation"
+	ValidationCandidate   ValidationStatus = "candidate-validation"
+	ValidationNeedsReview ValidationStatus = "requires-review"
+)
+
+// ValidationPlan describes a verification procedure
+// independently of the tools used to perform it.
+type ValidationPlan struct {
+	Objective ValidationObjective
+	Action    ValidationAction
+	Status    ValidationStatus
+
+	Channel provenance.Channel
+
+	Reason          string
+	Prerequisites   []string
+	MissingEvidence []string
+	Expected        string
+
+	// CommandAllowed indicates that an example
+	// validation command may be rendered.
+	// It does not authorize automatic execution.
+	CommandAllowed bool
 }

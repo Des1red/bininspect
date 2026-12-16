@@ -10,8 +10,6 @@ import (
 )
 
 // shellQuote produces a POSIX shell argument.
-// Control characters are rejected to avoid unsafe
-// terminal and report output.
 func shellQuote(value string) (string, bool) {
 	if value == "" {
 		return "", false
@@ -28,44 +26,56 @@ func shellQuote(value string) (string, bool) {
 		"'", true
 }
 
-func executionCommand(
+func executionCommands(
 	method *guidance.ExecutionMethod,
 	target string,
-) string {
+) []string {
 	if method == nil || target == "" {
-		return ""
+		return nil
 	}
 
 	absolute, err := filepath.Abs(target)
 	if err != nil {
-		return ""
+		return nil
 	}
 
 	quoted, ok := shellQuote(absolute)
 	if !ok {
-		return ""
+		return nil
 	}
 
 	switch method.Kind {
 	case guidance.ExecutionStdin:
-		// Baseline input only. This does not claim
-		// to reproduce a memory-safety violation.
-		return `python3 -c 'import sys; sys.stdout.buffer.write(b"test\n")' | ` +
-			quoted
+		return []string{
+			`printf '%s\n' 'test' | ` + quoted,
+
+			`python3 -c 'import sys; sys.stdout.buffer.write(b"test\n")' | ` +
+				quoted,
+		}
 
 	case guidance.ExecutionDebugger:
-		return "gdb --args " + quoted
+		return []string{
+			`gdb -nx -iex 'set auto-load off' --args ` +
+				quoted,
+
+			"lldb --no-lldbinit --file " +
+				quoted,
+		}
 
 	case guidance.ExecutionELF:
-		return "readelf -W -h -l -d -- " +
-			quoted
+		return []string{
+			"readelf -W -h -l -d -s -r -- " +
+				quoted,
+		}
 
 	case guidance.ExecutionObject:
-		return "readelf -W -r -s -- " +
-			quoted
+		return []string{
+			"readelf -W -h -r -s -- " +
+				quoted,
+		}
 
 	default:
-		return ""
+		return nil
 	}
 }
 
@@ -81,8 +91,9 @@ func executionRows(
 
 	rows := []string{
 		"",
-		"EXECUTION METHOD",
+		"RECOMMENDED VALIDATION",
 		"Method: " + method.Name,
+		"Tool: " + method.Tool,
 		"Status: " + method.Status,
 	}
 
@@ -106,18 +117,23 @@ func executionRows(
 		method.Prerequisites,
 	)
 
-	command := executionCommand(
+	commands := executionCommands(
 		method,
 		target,
 	)
 
-	if command != "" {
+	rows = appendGuidanceSection(
+		rows,
+		"EXAMPLE VALIDATION COMMANDS",
+		commands,
+	)
+
+	if len(commands) > 0 {
 		rows = append(
 			rows,
 			"",
-			"EXAMPLE VALIDATION COMMAND",
-			command,
-			"Run only in an authorized test environment.",
+			"Commands are examples, not verified reproductions.",
+			"Run only in an authorized isolated environment.",
 		)
 	}
 

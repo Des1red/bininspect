@@ -4,7 +4,7 @@ import (
 	"debug/elf"
 	"testing"
 
-	"bininspect/internal/analyzer/security"
+	"bininspect/internal/analyzer/provenance"
 )
 
 func TestExecutionSelection(t *testing.T) {
@@ -13,72 +13,78 @@ func TestExecutionSelection(t *testing.T) {
 		kind    Kind
 		api     string
 		elfType elf.Type
-		pie     string
-		want    ExecutionKind
+		input   *InputEvidence
+		want    string
 	}{
 		{
-			"gets",
-			KindAPICall,
-			"gets",
-			elf.ET_EXEC,
-			"",
-			ExecutionStdin,
+			name:    "stdin",
+			kind:    KindAPICall,
+			api:     "gets",
+			elfType: elf.ET_EXEC,
+			input: &InputEvidence{
+				Status:  InputSourceReference,
+				API:     "gets",
+				Channel: provenance.ChannelStdin,
+			},
+			want: "printf / Python 3",
 		},
 		{
-			"scanf",
-			KindAPICall,
-			"scanf",
-			elf.ET_DYN,
-			"enabled",
-			ExecutionStdin,
+			name:    "unresolved stdin",
+			kind:    KindAPICall,
+			api:     "gets",
+			elfType: elf.ET_EXEC,
+			want:    "GDB / LLDB",
 		},
 		{
-			"strcpy",
-			KindAPICall,
-			"strcpy",
-			elf.ET_EXEC,
-			"",
-			ExecutionDebugger,
+			name:    "string copy",
+			kind:    KindAPICall,
+			api:     "strcpy",
+			elfType: elf.ET_EXEC,
+			want:    "GDB / LLDB",
 		},
 		{
-			"fscanf",
-			KindAPICall,
-			"fscanf",
-			elf.ET_EXEC,
-			"",
-			ExecutionDebugger,
+			name:    "formatted input",
+			kind:    KindAPICall,
+			api:     "scanf",
+			elfType: elf.ET_EXEC,
+			want:    "GDB / LLDB",
 		},
 		{
-			"object",
-			KindAPICall,
-			"gets",
-			elf.ET_REL,
-			"",
-			ExecutionObject,
+			name:    "formatted output",
+			kind:    KindAPICall,
+			api:     "sprintf",
+			elfType: elf.ET_EXEC,
+			want:    "GDB / LLDB",
 		},
 		{
-			"library",
-			KindAPICall,
-			"gets",
-			elf.ET_DYN,
-			"not-applicable",
-			ExecutionUnavailable,
+			name:    "relocatable object",
+			kind:    KindAPICall,
+			api:     "gets",
+			elfType: elf.ET_REL,
+			want:    "readelf",
 		},
 		{
-			"import",
-			KindAPIImport,
-			"gets",
-			elf.ET_EXEC,
-			"",
-			ExecutionUnavailable,
+			name:    "shared library",
+			kind:    KindAPICall,
+			api:     "gets",
+			elfType: elf.ET_DYN,
+			want:    "readelf",
 		},
 		{
-			"hardening",
-			KindHardening,
-			"",
-			elf.ET_EXEC,
-			"",
-			ExecutionELF,
+			name: "unconfirmed import",
+			kind: KindAPIImport,
+			api:  "gets",
+			want: "readelf",
+		},
+		{
+			name: "hardening",
+			kind: KindHardening,
+			want: "readelf",
+		},
+		{
+			name: "unknown",
+			kind: KindUnknown,
+			want: "Manual review",
 		},
 	}
 
@@ -86,33 +92,33 @@ func TestExecutionSelection(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := &Context{
 				ELFType: test.elfType,
-
-				Security: security.Result{
-					PIE: security.Check{
-						Status: test.pie,
-					},
-				},
 			}
 
-			got := Generate(
+			got := selectExecution(
 				ctx,
 				Subject{
-					Kind:        test.kind,
-					API:         test.api,
+					Kind: test.kind,
+					API:  test.api,
+
 					HasLocation: test.kind == KindAPICall,
 				},
+				test.input,
 			)
 
-			if got.Execution == nil {
-				t.Fatal("missing execution method")
+			if got == nil {
+				t.Fatal("missing recommendation")
 			}
 
-			if got.Execution.Kind != test.want {
+			if got.Tool != test.want {
 				t.Fatalf(
-					"method=%s, want=%s",
-					got.Execution.Kind,
+					"tool=%q, want=%q",
+					got.Tool,
 					test.want,
 				)
+			}
+
+			if got.Reason == "" {
+				t.Fatal("missing recommendation reason")
 			}
 		})
 	}

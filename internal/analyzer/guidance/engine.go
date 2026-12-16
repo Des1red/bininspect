@@ -80,9 +80,16 @@ func Generate(
 		)
 	}
 
+	guide.Plan = buildValidationPlan(
+		ctx,
+		subject,
+		guide,
+	)
+
 	guide.Execution = selectExecution(
 		ctx,
 		subject,
+		guide.Input,
 	)
 
 	return guide
