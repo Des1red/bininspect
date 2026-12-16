@@ -257,13 +257,94 @@ func Analyze(
 
 			st := entry.clone()
 			observeStack(st)
-			for _, inst := range graph.Blocks[id].Instructions {
+
+			var loadedRegister string
+			var loadedOperand StackOperand
+			var loadSize uint8
+
+			instructions := graph.Blocks[id].Instructions
+
+			for i, inst := range instructions {
+				previousComparisons :=
+					stackUse.Accesses.CompareInstructions
+
 				observeStackAccess(
 					st,
 					inst,
 					arch,
 					&stackUse.Accesses,
 				)
+
+				branchAddress, branchMnemonic :=
+					followingComparisonBranch(
+						instructions,
+						i,
+					)
+
+				operand, hasOperand := observeStackOperand(
+					st,
+					inst,
+					arch,
+				)
+
+				if hasOperand {
+					operand.Function = fn.Name
+					operand.Section = graph.Section
+					operand.FunctionEntry = fn.Entry
+
+					operand.BranchAddress = branchAddress
+					operand.BranchMnemonic = branchMnemonic
+
+					out.StackOperands = append(
+						out.StackOperands,
+						operand,
+					)
+				}
+
+				if comparesLoadedRegister(
+					inst,
+					loadedRegister,
+				) &&
+					loadSize != 0 &&
+					inst.Address >= loadedOperand.Address &&
+					inst.Address-loadedOperand.Address ==
+						uint64(loadSize) {
+
+					if stackUse.Accesses.CompareInstructions ==
+						previousComparisons {
+
+						stackUse.Accesses.CompareInstructions++
+					}
+
+					comparison := describeRegisterComparison(
+						inst,
+						loadedOperand,
+						loadedRegister,
+					)
+
+					comparison.BranchAddress = branchAddress
+					comparison.BranchMnemonic = branchMnemonic
+
+					out.StackRegisterComparisons = append(
+						out.StackRegisterComparisons,
+						comparison,
+					)
+				}
+
+				// Track only the immediately preceding
+				// recognized stack-memory load.
+				loadedRegister = ""
+
+				if hasOperand {
+					loadedRegister = stackLoadRegister(
+						st,
+						inst,
+						arch,
+					)
+				}
+
+				loadedOperand = operand
+				loadSize = inst.Size
 
 				if inst.Flow == decoder.FlowCall {
 					out.Calls = append(
@@ -272,12 +353,17 @@ func Analyze(
 							Function: fn.Name,
 							Section:  graph.Section,
 							Address:  inst.Address,
+
 							Target: callTarget(
-								inst, names,
+								inst,
+								names,
 							),
+
 							Indirect: inst.Indirect,
+
 							Arguments: arguments(
-								st, arch,
+								st,
+								arch,
 							),
 						},
 					)
@@ -295,11 +381,13 @@ func Analyze(
 	}
 
 	out.Calls = mergeCallSites(out.Calls)
+
 	out.UntracedCalls = missingCallSites(
 		graphs,
 		out.Calls,
 		names,
 	)
+
 	sort.Slice(out.Calls, func(i, j int) bool {
 		if out.Calls[i].Section != out.Calls[j].Section {
 			return out.Calls[i].Section < out.Calls[j].Section

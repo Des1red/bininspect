@@ -212,3 +212,214 @@ func TestStackMemoryLEADoesNotRead(t *testing.T) {
 		)
 	}
 }
+
+func TestRegisterMediatedStackComparison(t *testing.T) {
+	insts := []decoder.Instruction{
+		instruction(
+			0x1000, 4,
+			"SUB", decoder.FlowNone,
+			reg("RSP"), imm(32),
+		),
+		instruction(
+			0x1004, 4,
+			"MOV", decoder.FlowNone,
+			reg("RAX"), mem("RSP", 8, 8),
+		),
+		instruction(
+			0x1008, 3,
+			"TEST", decoder.FlowNone,
+			reg("RAX"), reg("RAX"),
+		),
+		instruction(
+			0x100b, 1,
+			"RET", decoder.FlowReturn,
+		),
+	}
+
+	got := run(
+		t,
+		binary.ArchX8664,
+		insts,
+	)
+
+	if len(got.StackRegisterComparisons) != 1 {
+		t.Fatalf(
+			"expected one comparison, got %+v",
+			got.StackRegisterComparisons,
+		)
+	}
+
+	comparison := got.StackRegisterComparisons[0]
+
+	if comparison.LoadAddress != 0x1004 ||
+		comparison.CompareAddress != 0x1008 ||
+		comparison.Register != "RAX" {
+
+		t.Fatalf(
+			"incorrect comparison: %+v",
+			comparison,
+		)
+	}
+
+	if got.Stack[0].Accesses.CompareInstructions != 1 {
+		t.Fatal("stack comparison was not counted")
+	}
+}
+
+func TestRegisterComparisonAfterOverwrite(t *testing.T) {
+	insts := []decoder.Instruction{
+		instruction(
+			0x1000, 4,
+			"MOV", decoder.FlowNone,
+			reg("RAX"), mem("RSP", 8, 8),
+		),
+		instruction(
+			0x1004, 5,
+			"MOV", decoder.FlowNone,
+			reg("RAX"), imm(1),
+		),
+		instruction(
+			0x1009, 3,
+			"TEST", decoder.FlowNone,
+			reg("RAX"), reg("RAX"),
+		),
+		instruction(
+			0x100c, 1,
+			"RET", decoder.FlowReturn,
+		),
+	}
+
+	got := run(
+		t,
+		binary.ArchX8664,
+		insts,
+	)
+
+	if len(got.StackRegisterComparisons) != 0 {
+		t.Fatal("overwritten register incorrectly attributed")
+	}
+}
+
+func TestConcreteStackOperandEvidence(t *testing.T) {
+	insts := []decoder.Instruction{
+		instruction(
+			0x1000, 4,
+			"SUB", decoder.FlowNone,
+			reg("ESP"), imm(32),
+		),
+		instruction(
+			0x1004, 4,
+			"MOV", decoder.FlowNone,
+			mem("ESP", 8, 4), imm(7),
+		),
+		instruction(
+			0x1008, 4,
+			"MOV", decoder.FlowNone,
+			reg("EAX"), mem("ESP", 8, 4),
+		),
+		instruction(
+			0x100c, 2,
+			"TEST", decoder.FlowNone,
+			reg("EAX"), reg("EAX"),
+		),
+		{
+			Address:   0x100e,
+			Size:      2,
+			Mnemonic:  "JE",
+			Flow:      decoder.FlowConditional,
+			Target:    0x1011,
+			HasTarget: true,
+		},
+		instruction(
+			0x1010, 1,
+			"RET", decoder.FlowReturn,
+		),
+		instruction(
+			0x1011, 1,
+			"RET", decoder.FlowReturn,
+		),
+	}
+
+	got := run(
+		t,
+		binary.ArchX86,
+		insts,
+	)
+
+	if len(got.StackOperands) != 2 {
+		t.Fatalf(
+			"expected two stack operands, got %+v",
+			got.StackOperands,
+		)
+	}
+
+	store := got.StackOperands[0]
+
+	if store.Location.StackOffset != -24 ||
+		store.SizeBytes != 4 ||
+		!store.HasImmediate ||
+		store.Immediate != 7 {
+
+		t.Fatalf(
+			"constant store evidence lost: %+v",
+			store,
+		)
+	}
+
+	if len(got.StackRegisterComparisons) != 1 {
+		t.Fatalf(
+			"missing comparison: %+v",
+			got.StackRegisterComparisons,
+		)
+	}
+
+	comparison := got.StackRegisterComparisons[0]
+
+	if comparison.Source.Location.StackOffset != -24 ||
+		comparison.Source.SizeBytes != 4 ||
+		!comparison.SelfTest {
+
+		t.Fatalf(
+			"memory source evidence lost: %+v",
+			comparison,
+		)
+	}
+
+	if comparison.BranchAddress != 0x100e ||
+		comparison.BranchMnemonic != "JE" {
+
+		t.Fatalf(
+			"conditional branch evidence lost: %+v",
+			comparison,
+		)
+	}
+}
+
+func TestCounterBranchNotAttributedToComparison(
+	t *testing.T,
+) {
+	insts := []decoder.Instruction{
+		instruction(
+			0x1000, 2,
+			"TEST", decoder.FlowNone,
+			reg("EAX"), reg("EAX"),
+		),
+		{
+			Address:  0x1002,
+			Size:     2,
+			Mnemonic: "JECXZ",
+			Flow:     decoder.FlowConditional,
+		},
+	}
+
+	_, mnemonic := followingComparisonBranch(
+		insts,
+		0,
+	)
+
+	if mnemonic != "" {
+		t.Fatal(
+			"counter branch incorrectly attributed to flags",
+		)
+	}
+}

@@ -60,11 +60,13 @@ type StackUse struct {
 }
 
 type Result struct {
-	Supported     bool
-	Calls         []CallTrace
-	Stack         []StackUse
-	Warnings      []string
-	UntracedCalls []CallReference
+	Supported                bool
+	Calls                    []CallTrace
+	Stack                    []StackUse
+	Warnings                 []string
+	UntracedCalls            []CallReference
+	StackRegisterComparisons []StackRegisterComparison
+	StackOperands            []StackOperand
 }
 
 // CallReference is a decoded call without a recovered-function
@@ -86,4 +88,48 @@ type StackAccessSummary struct {
 	ReadInstructions    int
 	WriteInstructions   int
 	CompareInstructions int
+}
+
+// StackRegisterComparison records a comparison
+// immediately following a modeled stack-memory load.
+type StackRegisterComparison struct {
+	Function       string
+	Section        int
+	FunctionEntry  uint64
+	LoadAddress    uint64
+	CompareAddress uint64
+	Register       string
+
+	Source   StackOperand
+	Mnemonic string
+	SelfTest bool
+
+	HasImmediate bool
+	Immediate    int64
+
+	BranchAddress  uint64
+	BranchMnemonic string
+}
+
+// StackOperand records a modeled stack-relative operand
+// before the associated instruction executes.
+//
+// It does not establish an individual object's capacity
+// or guarantee the runtime value of its memory.
+type StackOperand struct {
+	Function      string
+	Section       int
+	FunctionEntry uint64
+
+	Address   uint64
+	Mnemonic  string
+	Position  int
+	Location  Value
+	SizeBytes uint8
+
+	HasImmediate bool
+	Immediate    int64
+
+	BranchAddress  uint64
+	BranchMnemonic string
 }

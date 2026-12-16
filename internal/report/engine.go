@@ -13,6 +13,7 @@ func Engine(target string, r analyzer.Result) error {
 	fullReport = false
 
 	render(target, r)
+	CollectionCoverage(r)
 
 	filename, err := saveReport(target, r)
 	if err != nil {

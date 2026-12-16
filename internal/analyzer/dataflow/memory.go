@@ -163,3 +163,247 @@ func observeStackAccess(
 		summary.CompareInstructions++
 	}
 }
+
+// stackLoadRegister identifies a register receiving
+// a value from a modeled stack-memory reference.
+func stackLoadRegister(
+	st state,
+	inst decoder.Instruction,
+	arch binary.Architecture,
+) string {
+	if inst.Flow != decoder.FlowNone ||
+		!strings.EqualFold(inst.Mnemonic, "MOV") ||
+		len(inst.Operands) != 2 {
+
+		return ""
+	}
+
+	if inst.AddressBits != 0 {
+		switch arch {
+		case binary.ArchX86:
+			if inst.AddressBits != 32 {
+				return ""
+			}
+
+		case binary.ArchX8664:
+			if inst.AddressBits != 64 {
+				return ""
+			}
+
+		default:
+			return ""
+		}
+	}
+
+	dst := inst.Operands[0]
+	src := inst.Operands[1]
+
+	if dst.Kind != decoder.OperandRegister ||
+		!isStackMemory(st, src, arch) ||
+		src.Memory.SizeBytes == 0 {
+
+		return ""
+	}
+
+	return strings.ToUpper(dst.Register)
+}
+
+// comparesLoadedRegister recognizes a comparison
+// using the exact register loaded by the preceding
+// instruction.
+func comparesLoadedRegister(
+	inst decoder.Instruction,
+	register string,
+) bool {
+	if register == "" ||
+		inst.Flow != decoder.FlowNone ||
+		len(inst.Operands) != 2 {
+
+		return false
+	}
+
+	switch strings.ToUpper(inst.Mnemonic) {
+	case "CMP", "TEST":
+	default:
+		return false
+	}
+
+	for _, operand := range inst.Operands {
+		if operand.Kind == decoder.OperandRegister &&
+			strings.EqualFold(
+				operand.Register,
+				register,
+			) {
+
+			return true
+		}
+	}
+
+	return false
+}
+
+func observeStackOperand(
+	st state,
+	inst decoder.Instruction,
+	arch binary.Architecture,
+) (StackOperand, bool) {
+	var result StackOperand
+
+	if inst.Flow != decoder.FlowNone ||
+		len(inst.Operands) != 2 {
+		return result, false
+	}
+
+	switch arch {
+	case binary.ArchX86:
+		if inst.AddressBits != 0 &&
+			inst.AddressBits != 32 {
+			return result, false
+		}
+
+	case binary.ArchX8664:
+		if inst.AddressBits != 0 &&
+			inst.AddressBits != 64 {
+			return result, false
+		}
+
+	default:
+		return result, false
+	}
+
+	mnemonic := strings.ToUpper(inst.Mnemonic)
+
+	switch mnemonic {
+	case "MOV", "MOVABS",
+		"MOVZX", "MOVSX", "MOVSXD",
+		"LEA", "CMP", "TEST":
+	default:
+		return result, false
+	}
+
+	for i, operand := range inst.Operands {
+		if !isStackMemory(st, operand, arch) {
+			continue
+		}
+
+		offset, ok := st.stackAddress(operand)
+		if !ok {
+			continue
+		}
+
+		base := st.regs[canonicalRegister(operand.Memory.Base)]
+
+		result = StackOperand{
+			Address:   inst.Address,
+			Mnemonic:  mnemonic,
+			Position:  i + 1,
+			SizeBytes: operand.Memory.SizeBytes,
+
+			Location: Value{
+				Kind:        "stack-address",
+				Origin:      base.Origin,
+				StackOffset: offset,
+			},
+		}
+
+		other := inst.Operands[1-i]
+
+		if other.Kind == decoder.OperandImmediate {
+			result.HasImmediate = true
+			result.Immediate = other.Immediate
+		}
+
+		return result, true
+	}
+
+	return result, false
+}
+
+func followingComparisonBranch(
+	instructions []decoder.Instruction,
+	index int,
+) (uint64, string) {
+	if index < 0 ||
+		index >= len(instructions)-1 {
+		return 0, ""
+	}
+
+	current := instructions[index]
+	next := instructions[index+1]
+
+	switch strings.ToUpper(current.Mnemonic) {
+	case "CMP", "TEST":
+	default:
+		return 0, ""
+	}
+
+	if current.Size == 0 ||
+		next.Address < current.Address ||
+		next.Address-current.Address !=
+			uint64(current.Size) {
+
+		return 0, ""
+	}
+
+	if next.Flow != decoder.FlowConditional {
+		return 0, ""
+	}
+
+	mnemonic := strings.ToUpper(next.Mnemonic)
+
+	// These conditional jumps consume processor flags.
+	// Register-counter branches are deliberately excluded.
+	switch mnemonic {
+	case "JA", "JAE", "JB", "JBE",
+		"JC", "JNC",
+		"JE", "JNE", "JZ", "JNZ",
+		"JG", "JGE", "JL", "JLE",
+		"JO", "JNO", "JS", "JNS",
+		"JP", "JNP", "JPE", "JPO",
+		"JNA", "JNAE", "JNB", "JNBE",
+		"JNG", "JNGE", "JNL", "JNLE":
+
+		return next.Address, mnemonic
+	}
+
+	return 0, ""
+}
+
+func describeRegisterComparison(
+	inst decoder.Instruction,
+	source StackOperand,
+	register string,
+) StackRegisterComparison {
+	result := StackRegisterComparison{
+		Function:       source.Function,
+		Section:        source.Section,
+		FunctionEntry:  source.FunctionEntry,
+		LoadAddress:    source.Address,
+		CompareAddress: inst.Address,
+		Register:       register,
+		Source:         source,
+		Mnemonic:       strings.ToUpper(inst.Mnemonic),
+	}
+
+	for _, operand := range inst.Operands {
+		if operand.Kind == decoder.OperandImmediate {
+			result.HasImmediate = true
+			result.Immediate = operand.Immediate
+		}
+	}
+
+	if result.Mnemonic == "TEST" &&
+		len(inst.Operands) == 2 {
+
+		left := inst.Operands[0]
+		right := inst.Operands[1]
+
+		result.SelfTest =
+			left.Kind == decoder.OperandRegister &&
+				right.Kind == decoder.OperandRegister &&
+				strings.EqualFold(left.Register, register) &&
+				strings.EqualFold(right.Register, register)
+	}
+
+	return result
+}

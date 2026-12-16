@@ -18,16 +18,45 @@ func Overview(r analyzer.Result) {
 
 	s := r.Structure
 
-	box("02  BINARY STRUCTURE",
-		fmt.Sprintf("Program headers:      %d", s.Programs),
-		fmt.Sprintf("Section headers:      %d", s.Sections),
-		fmt.Sprintf("Section symbols:       %d", s.Symbols),
-		fmt.Sprintf("Dynamic symbols:       %d", s.DynamicSymbols),
-		fmt.Sprintf("Section relocations:   %d", s.Relocations),
-		fmt.Sprintf("Dynamic relocations:   %d", s.DynamicRelocations),
-		fmt.Sprintf("Linked dependencies:   %d", s.Dependencies),
+	rows := []string{
+		fmt.Sprintf("Program headers: %d", s.Programs),
+		fmt.Sprintf("Section headers: %d", s.Sections),
+		fmt.Sprintf("Section symbols: %d", s.Symbols),
+		fmt.Sprintf("Dynamic symbols: %d", s.DynamicSymbols),
+		fmt.Sprintf("Section relocations: %d", s.Relocations),
+		fmt.Sprintf("Dynamic relocations: %d", s.DynamicRelocations),
+		fmt.Sprintf("Linked dependencies: %d", s.Dependencies),
+
 		"Note: section and dynamic datasets can overlap; counts are not additive.",
-	)
+	}
+
+	if r.DebugInfo != "" {
+		rows = append(
+			rows,
+			"Debug info: "+r.DebugInfo,
+		)
+	}
+
+	if len(r.DependencyNames) > 0 {
+		rows = append(rows, "", "Dependencies:")
+
+		for i, name := range r.DependencyNames {
+			if !fullReport && i >= 10 {
+				rows = append(rows, fmt.Sprintf(
+					"... %d additional dependencies in saved report",
+					len(r.DependencyNames)-i,
+				))
+				break
+			}
+
+			rows = append(rows, fmt.Sprintf(
+				"DT_NEEDED: %q",
+				name,
+			))
+		}
+	}
+
+	box("02  BINARY STRUCTURE", rows...)
 
 	a := r.Assembly
 
@@ -139,4 +168,84 @@ func graphs(r analyzer.Result) {
 	}
 
 	box("04  CONTROL FLOW", rows...)
+}
+
+func CollectionCoverage(r analyzer.Result) {
+	mode := r.Validation.Mode
+
+	if mode == "" {
+		mode = "unknown"
+	}
+
+	rows := []string{
+		fmt.Sprintf(
+			"Section headers available: %t",
+			r.Structure.Sections > 0,
+		),
+
+		fmt.Sprintf(
+			"Program headers available: %t",
+			r.Structure.Programs > 0,
+		),
+
+		fmt.Sprintf(
+			"Dynamic metadata present: %t",
+			r.DynamicPresent,
+		),
+
+		fmt.Sprintf(
+			"Metadata validation mode: %s",
+			mode,
+		),
+
+		fmt.Sprintf(
+			"Cross-validated symbols: %d",
+			r.Validation.ComparedSymbols,
+		),
+
+		fmt.Sprintf(
+			"Cross-validated relocations: %d",
+			r.Validation.ComparedRelocations,
+		),
+
+		fmt.Sprintf(
+			"Compared version-table bytes: %d",
+			r.Validation.ComparedVersionBytes,
+		),
+
+		fmt.Sprintf(
+			"Instruction decoder diagnostics: %d",
+			len(r.Diagnostics),
+		),
+
+		fmt.Sprintf(
+			"Data-flow analysis supported: %t",
+			r.DataFlow.Supported,
+		),
+	}
+
+	if r.DebugInfo != "" {
+		rows = append(rows, "Debug info: "+r.DebugInfo)
+	}
+
+	if len(r.Warnings) > 0 {
+		rows = append(rows, "", "Analysis warnings:")
+
+		for i, warning := range r.Warnings {
+			if !fullReport && i >= 8 {
+				rows = append(rows, fmt.Sprintf(
+					"... %d additional warnings in saved report",
+					len(r.Warnings)-i,
+				))
+				break
+			}
+
+			rows = append(rows, fmt.Sprintf(
+				"%q",
+				warning,
+			))
+		}
+	}
+
+	box("COLLECTION COVERAGE", rows...)
 }

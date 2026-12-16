@@ -3,6 +3,7 @@ package analyzer
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"bininspect/internal/analyzer/cfg"
 	"bininspect/internal/analyzer/dataflow"
@@ -91,6 +92,15 @@ func AnalyzeELF(
 			parsed.Validation.Warnings...,
 		),
 	}
+
+	result.DependencyNames = append(
+		[]string(nil),
+		parsed.Dynamic.Needed...,
+	)
+
+	result.DynamicPresent = parsed.Dynamic.Present
+	result.Validation = parsed.Validation
+	result.DebugInfo = debugInfoStatus(parsed)
 
 	result.Warnings = append(
 		result.Warnings,
@@ -185,4 +195,28 @@ func AnalyzeELF(
 	result.Warnings = unique
 
 	return result, nil
+}
+
+func debugInfoStatus(parsed *binary.ELFResult) string {
+	if len(parsed.Sections) == 0 {
+		return "unknown: section headers unavailable"
+	}
+
+	for _, section := range parsed.Sections {
+		if section.Size == 0 {
+			continue
+		}
+
+		if section.Name == ".debug_info" ||
+			section.Name == ".zdebug_info" ||
+			strings.HasPrefix(
+				section.Name,
+				".debug_info.",
+			) {
+
+			return "embedded debug information observed"
+		}
+	}
+
+	return "embedded debug information not observed"
 }
