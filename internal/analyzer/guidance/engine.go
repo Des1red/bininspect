@@ -68,6 +68,11 @@ func Generate(
 		subject,
 		guide,
 	)
+	collectInputEvidence(
+		ctx,
+		subject,
+		guide,
+	)
 	if subject.Recommendation != "" {
 		guide.Steps = append(
 			guide.Steps,

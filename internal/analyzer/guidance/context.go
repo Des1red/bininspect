@@ -6,6 +6,7 @@ import (
 	"bininspect/internal/analyzer/cfg"
 	"bininspect/internal/analyzer/dataflow"
 	"bininspect/internal/analyzer/functions"
+	"bininspect/internal/analyzer/provenance"
 	"bininspect/internal/analyzer/security"
 	"bininspect/internal/binary"
 )
@@ -22,17 +23,25 @@ func NewContext(
 	flow dataflow.Result,
 	protections security.Result,
 ) *Context {
+	sources := provenance.Discover(flow)
+
 	ctx := &Context{
-		Info:      info,
-		ELFType:   elfType,
-		Graphs:    graphs,
-		Functions: recovered,
-		DataFlow:  flow,
-		Security:  protections,
+		Info:         info,
+		ELFType:      elfType,
+		Graphs:       graphs,
+		Functions:    recovered,
+		DataFlow:     flow,
+		Security:     protections,
+		InputSources: sources,
 
 		callTraces: make(
 			map[Location][]dataflow.CallTrace,
 			len(flow.Calls),
+		),
+
+		inputSources: make(
+			map[provenance.Location]provenance.Source,
+			len(sources.Sources),
 		),
 	}
 
@@ -46,6 +55,10 @@ func NewContext(
 			ctx.callTraces[location],
 			trace,
 		)
+	}
+
+	for _, source := range sources.Sources {
+		ctx.inputSources[source.Location] = source
 	}
 
 	return ctx
@@ -93,6 +106,25 @@ func (ctx *Context) LookupCall(
 			Count:  len(traces),
 		}
 	}
+}
+
+// LookupInputSource returns a discovered input-related
+// reference at the requested section and address.
+func (ctx *Context) LookupInputSource(
+	location Location,
+) (provenance.Source, bool) {
+	if ctx == nil {
+		return provenance.Source{}, false
+	}
+
+	key := provenance.Location{
+		Section: location.Section,
+		Address: location.Address,
+	}
+
+	source, found := ctx.inputSources[key]
+
+	return source, found
 }
 
 // HasDataFlow indicates whether register, stack and

@@ -157,6 +157,8 @@ func AnalyzeELF(
 		result.Security,
 	)
 
+	result.InputSources = guidanceContext.InputSources
+
 	result.Findings = findings.AddManualGuidance(
 		result.Findings,
 		guidanceContext,

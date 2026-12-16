@@ -7,6 +7,7 @@ import (
 	"bininspect/internal/analyzer/dataflow"
 	"bininspect/internal/analyzer/findings"
 	"bininspect/internal/analyzer/functions"
+	"bininspect/internal/analyzer/provenance"
 	"bininspect/internal/analyzer/security"
 	"bininspect/internal/binary"
 	"bininspect/internal/decoder"
@@ -35,15 +36,16 @@ type AssemblySummary struct {
 }
 
 type Result struct {
-	Info        binary.Info
-	ELFType     elf.Type
-	Structure   Structure
-	Assembly    AssemblySummary
-	Graphs      []cfg.Graph
-	Diagnostics []decoder.Diagnostic
-	Warnings    []string
-	Functions   []functions.Function
-	DataFlow    dataflow.Result
-	Security    security.Result
-	Findings    []findings.Finding
+	Info         binary.Info
+	ELFType      elf.Type
+	Structure    Structure
+	Assembly     AssemblySummary
+	Graphs       []cfg.Graph
+	Diagnostics  []decoder.Diagnostic
+	Warnings     []string
+	Functions    []functions.Function
+	DataFlow     dataflow.Result
+	InputSources provenance.Result
+	Security     security.Result
+	Findings     []findings.Finding
 }

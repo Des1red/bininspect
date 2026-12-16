@@ -6,6 +6,7 @@ import (
 	"bininspect/internal/analyzer/cfg"
 	"bininspect/internal/analyzer/dataflow"
 	"bininspect/internal/analyzer/functions"
+	"bininspect/internal/analyzer/provenance"
 	"bininspect/internal/analyzer/security"
 	"bininspect/internal/binary"
 )
@@ -41,14 +42,16 @@ type CallEvidence struct {
 // Analysis results are borrowed and must be treated
 // as read-only.
 type Context struct {
-	Info      binary.Info
-	ELFType   elf.Type
-	Graphs    []cfg.Graph
-	Functions []functions.Function
-	DataFlow  dataflow.Result
-	Security  security.Result
+	Info         binary.Info
+	ELFType      elf.Type
+	Graphs       []cfg.Graph
+	Functions    []functions.Function
+	DataFlow     dataflow.Result
+	Security     security.Result
+	InputSources provenance.Result
 
-	callTraces map[Location][]dataflow.CallTrace
+	callTraces   map[Location][]dataflow.CallTrace
+	inputSources map[provenance.Location]provenance.Source
 }
 
 // Kind identifies the class of finding independently
@@ -90,6 +93,7 @@ type ManualGuidance struct {
 
 	Evidence        []string
 	MissingEvidence []string
+	Input           *InputEvidence
 
 	// Legacy compatibility fields.
 	CandidateDistance    int64
@@ -117,4 +121,24 @@ type ExecutionMethod struct {
 	Status        string
 	Reason        string
 	Prerequisites []string
+}
+
+type InputStatus string
+
+const (
+	InputUnresolved InputStatus = "unresolved"
+
+	InputSourceReference InputStatus = "source-reference"
+)
+
+// InputEvidence describes input-related observations.
+//
+// A matching source reference establishes API semantics,
+// not runtime reachability or data propagation.
+type InputEvidence struct {
+	Status  InputStatus
+	Channel provenance.Channel
+	API     string
+	Source  provenance.EvidenceKind
+	Reason  string
 }
